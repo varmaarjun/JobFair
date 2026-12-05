@@ -10,9 +10,22 @@ CREATE TABLE IF NOT EXISTS companies (
   id TEXT PRIMARY KEY,
   event_id TEXT REFERENCES events(id),
   name TEXT NOT NULL,
+  contact_person TEXT,
+  contact_email TEXT,
+  contact_phone TEXT,
+  location TEXT,
   table_number TEXT,
-  accent TEXT DEFAULT '#2563eb'
+  accent TEXT DEFAULT '#2563eb',
+  pin CHAR(6) UNIQUE,
+  roles JSONB NOT NULL DEFAULT '[]'::JSONB
 );
+
+ALTER TABLE companies ADD COLUMN IF NOT EXISTS contact_person TEXT;
+ALTER TABLE companies ADD COLUMN IF NOT EXISTS contact_email TEXT;
+ALTER TABLE companies ADD COLUMN IF NOT EXISTS contact_phone TEXT;
+ALTER TABLE companies ADD COLUMN IF NOT EXISTS location TEXT;
+ALTER TABLE companies ADD COLUMN IF NOT EXISTS pin CHAR(6);
+ALTER TABLE companies ADD COLUMN IF NOT EXISTS roles JSONB NOT NULL DEFAULT '[]'::JSONB;
 
 CREATE TABLE IF NOT EXISTS candidates (
   id TEXT PRIMARY KEY,
@@ -22,7 +35,7 @@ CREATE TABLE IF NOT EXISTS candidates (
   role TEXT,
   status TEXT NOT NULL DEFAULT 'Waiting',
   outcome TEXT,
-  interview_time TIME,
+  interview_time TEXT,
   table_number TEXT,
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );

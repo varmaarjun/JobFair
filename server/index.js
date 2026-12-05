@@ -125,6 +125,11 @@ app.post('/api/recruiter/:companyId/outcome', requireStaff('staff'), (req, res) 
   if (!next && waitingNext) waitingNext.status = 'In Interview'
 
   io.emit('queues:changed', { companyId: req.params.companyId, source: 'outcome' })
+  if (pool) {
+    await pool.query(`UPDATE candidates SET status='Completed', outcome=$1, updated_at=NOW() WHERE id=$2 AND event_id='job-fair-2026'`, [candidate.outcome, candidate.id]).catch(error => console.error('Failed to persist outcome:', error.message))
+    const activeCandidate = candidates.find(item => item.companyId === req.params.companyId && item.status === 'In Interview')
+    if (activeCandidate) await pool.query(`UPDATE candidates SET status='In Interview', updated_at=NOW() WHERE id=$1`, [activeCandidate.id]).catch(error => console.error('Failed to persist next candidate:', error.message))
+  }
   res.json({ ok: true, candidate, companyId: req.params.companyId })
 })
 app.post('/api/organizer/assignment', requireStaff('organizer'), (req, res) => {
@@ -137,6 +142,9 @@ app.post('/api/organizer/assignment', requireStaff('organizer'), (req, res) => {
   candidates.filter(candidate => candidate.companyId === companyId).forEach(candidate => {
     candidate.table = company.table
   })
+  if (pool) {
+    pool.query(`UPDATE companies SET table_number = $1 WHERE id = $2`, [company.table, companyId]).catch(error => console.error('Failed to persist table:', error.message))
+  }
   io.emit('queues:changed', { companyId, source: 'table-assignment' })
   res.json(company)
 })
@@ -165,7 +173,7 @@ app.post('/api/auth/pin', (req, res) => {
 app.get('/api/organizer/companies', requireStaff('organizer'), (_req, res) => {
   res.json(companies.map(company => ({ ...publicCompany(company), pin: company.pin })))
 })
-app.post('/api/organizer/companies', requireStaff('organizer'), (req, res) => {
+app.post('/api/organizer/companies', requireStaff('organizer'), async (req, res) => {
   const { name, table, contactPerson, contactEmail, contactPhone, location, roles } = req.body
   const normalizedRoles = Array.isArray(roles) ? roles.map(role => ({
     title: String(role.title || '').trim(),
@@ -193,6 +201,13 @@ app.post('/api/organizer/companies', requireStaff('organizer'), (req, res) => {
     roles: normalizedRoles
   }
   companies.push(company)
+  if (pool) {
+    try {
+      await pool.query(`INSERT INTO companies (id, event_id, name, contact_person, contact_email, contact_phone, location, table_number, accent, pin, roles) VALUES ($1,'job-fair-2026',$2,$3,$4,$5,$6,$7,$8,$9,$10)`, [company.id, company.name, company.contactPerson, company.contactEmail, company.contactPhone, company.location, company.table, company.accent, company.pin, JSON.stringify(company.roles)])
+    } catch (error) {
+      console.error('Failed to persist company:', error.message)
+    }
+  }
   io.emit('queues:changed', { companyId: id, source: 'company-added' })
   res.status(201).json(company)
 })
@@ -213,6 +228,9 @@ app.post('/api/organizer/candidates/import', requireStaff('organizer'), upload.s
       }
       if (!candidate.name) throw new Error(`Row ${index + 1} is missing name`)
       candidates.push(candidate)
+      if (pool) {
+        pool.query(`INSERT INTO candidates (id, event_id, company_id, name, role, status, interview_time, table_number) VALUES ($1,'job-fair-2026',$2,$3,$4,$5,$6,$7) ON CONFLICT (id) DO UPDATE SET company_id=EXCLUDED.company_id, name=EXCLUDED.name, role=EXCLUDED.role, status=EXCLUDED.status, interview_time=EXCLUDED.interview_time, table_number=EXCLUDED.table_number`, [candidate.id, candidate.companyId, candidate.name, candidate.role, candidate.status, candidate.time, candidate.table]).catch(error => console.error('Failed to persist candidate:', error.message))
+      }
       return candidate
     })
     io.emit('queues:changed', { source: 'candidate-import' })
@@ -221,6 +239,27 @@ app.post('/api/organizer/candidates/import', requireStaff('organizer'), upload.s
     res.status(400).json({ error: error.message })
   }
 })
+
+async function initializePersistentData() {
+  if (!pool) return
+  try {
+    const companyResult = await pool.query(`SELECT id, name, contact_person, contact_email, contact_phone, location, table_number, accent, pin, roles FROM companies WHERE event_id = 'job-fair-2026' ORDER BY name`)
+    if (companyResult.rowCount > 0) {
+      companies.splice(0, companies.length, ...companyResult.rows.map(row => ({ id: row.id, name: row.name, contactPerson: row.contact_person || '', contactEmail: row.contact_email || '', contactPhone: row.contact_phone || '', location: row.location || '', table: row.table_number || 'TBD', accent: row.accent || '#2563eb', pin: row.pin, roles: row.roles || [] })))
+    } else {
+      companies.splice(0, companies.length)
+    }
+
+    const candidateResult = await pool.query(`SELECT id, company_id, name, role, status, outcome, interview_time, table_number FROM candidates WHERE event_id = 'job-fair-2026' ORDER BY interview_time, name`)
+    if (candidateResult.rowCount > 0) {
+      candidates.splice(0, candidates.length, ...candidateResult.rows.map(row => ({ id: row.id, name: row.name, role: row.role, status: row.status, outcome: row.outcome, companyId: row.company_id, time: row.interview_time || '09:00', table: row.table_number || '' })))
+    } else {
+      candidates.splice(0, candidates.length)
+    }
+  } catch (error) {
+    console.error('PostgreSQL initialization failed:', error.message)
+  }
+}
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const dist = path.join(__dirname, '..', 'dist')
@@ -237,4 +276,7 @@ io.on('connection', socket => {
   socket.on('disconnect', () => {})
 })
 
-httpServer.listen(port, () => console.log(`Job Fair server listening on port ${port}`))
+await initializePersistentData()
+httpServer.listen(port, () => {
+  console.log(`Job Fair server listening on port ${port}`)
+})
