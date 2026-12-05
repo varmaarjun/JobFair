@@ -134,6 +134,12 @@ function RecruiterDashboard({ session }) {
     await fetch(`/api/recruiter/${companyId}/outcome`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${session?.token}` }, body: JSON.stringify({ candidateId: queue.current.id, outcome }) }).then(r => r.ok ? r.json() : Promise.reject()).then(() => getJson(`/api/recruiter/${companyId}`, { headers: { 'Authorization': `Bearer ${session?.token}` } }).then(setQueue)).catch(() => {}).finally(() => setSaving(false))
   }
 
+  const startInterview = async () => {
+    if (saving) return
+    setSaving(true)
+    await fetch(`/api/recruiter/${companyId}/start`, { method: 'POST', headers: { 'Authorization': `Bearer ${session?.token}` } }).then(r => r.ok ? r.json() : r.json().then(data => Promise.reject(data))).then(() => getJson(`/api/recruiter/${companyId}`, { headers: { 'Authorization': `Bearer ${session?.token}` } }).then(setQueue)).catch(() => {}).finally(() => setSaving(false))
+  }
+
   if (!session) return null
 
   const assignedCompany = eventData?.companies.find(company => company.id === companyId)
@@ -169,6 +175,7 @@ function RecruiterDashboard({ session }) {
                 <div className="empty-current">
                   <h2>No interview active</h2>
                   <p>The next candidate will appear when the queue advances.</p>
+                  {queue.next && <button className="start-interview" disabled={saving} onClick={startInterview}>Start Interview</button>}
                 </div>
               )}
             </article>

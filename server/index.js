@@ -159,6 +159,36 @@ app.post('/api/recruiter/:companyId/outcome', requireStaff('staff'), async (req,
   io.emit('queues:changed', { companyId: req.params.companyId, source: 'outcome' })
   res.json({ ok: true, candidate, companyId: req.params.companyId })
 })
+app.post('/api/recruiter/:companyId/start', requireStaff('staff'), (req, res) => {
+  if (req.session.type === 'recruiter' && req.session.companyId !== req.params.companyId) {
+    return res.status(403).json({ error: 'You cannot start another recruiter company' })
+  }
+
+  if (candidateAssignments.some(item => item.companyId === req.params.companyId && item.status === 'In Interview')) {
+    return res.status(409).json({ error: 'An interview is already active' })
+  }
+
+  let selected = candidateAssignments
+    .filter(item => item.companyId === req.params.companyId && item.status === 'Next')
+    .sort((a, b) => b.matchScore - a.matchScore)[0]
+
+  if (!selected) {
+    const waiting = candidateAssignments
+      .filter(item => item.companyId === req.params.companyId && item.status === 'Waiting')
+      .sort((a, b) => b.matchScore - a.matchScore)
+    if (!waiting.length) return res.status(404).json({ error: 'No candidate available to start' })
+    waiting.forEach((item, index) => { item.status = index === 0 ? 'Next' : 'Waiting' })
+    selected = waiting[0]
+  }
+
+  selected.status = 'In Interview'
+  if (pool) {
+    pool.query(`UPDATE candidate_assignments SET status='In Interview', updated_at=NOW() WHERE candidate_id=$1 AND company_id=$2`, [selected.candidateId, selected.companyId]).catch(error => console.error('Failed to persist start:', error.message))
+  }
+
+  io.emit('queues:changed', { companyId: req.params.companyId, source: 'start-interview' })
+  res.json({ ok: true, candidateId: selected.candidateId })
+})
 app.post('/api/organizer/assignment', requireStaff('organizer'), (req, res) => {
   const { companyId, table } = req.body
   const company = companies.find(item => item.id === companyId)
