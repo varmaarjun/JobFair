@@ -301,7 +301,6 @@ function OrganizerDashboard({ session }) {
           <label>Contact Phone<input type="tel" value={contactPhone} onChange={event => setContactPhone(event.target.value)} placeholder="Phone number" required /></label>
           <label>Location<input value={location} onChange={event => setLocation(event.target.value)} placeholder="City or office location" required /></label>
           <div className="role-entry">
-            <label>Job role</label>
             <div className="role-detail-grid">
               <label>Job Title<input value={roleDraft.title} onChange={event => setRoleDraft(previous => ({ ...previous, title: event.target.value }))} placeholder="Software Engineer" /></label>
               <label>Vacancies<input type="number" min="1" value={roleDraft.vacancies} onChange={event => setRoleDraft(previous => ({ ...previous, vacancies: event.target.value }))} /></label>
