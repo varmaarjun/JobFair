@@ -37,7 +37,10 @@ CREATE TABLE IF NOT EXISTS candidates (
   outcome TEXT,
   interview_time TEXT,
   table_number TEXT,
-  updated_at TIMESTAMPTZ DEFAULT NOW()
+  updated_at TIMESTAMPTZ DEFAULT NOW(),
+  qualification TEXT,
+  experience_years INTEGER DEFAULT 0,
+  skills TEXT[]
 );
 
 CREATE TABLE IF NOT EXISTS audit_log (
@@ -49,6 +52,21 @@ CREATE TABLE IF NOT EXISTS audit_log (
   company_id TEXT,
   details JSONB,
   created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS candidate_assignments (
+  id BIGSERIAL PRIMARY KEY,
+  event_id TEXT NOT NULL DEFAULT 'job-fair-2026',
+  candidate_id TEXT NOT NULL REFERENCES candidates(id) ON DELETE CASCADE,
+  company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  role_title TEXT NOT NULL,
+  match_score INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'Waiting',
+  outcome TEXT,
+  interview_time TEXT,
+  queue_position INTEGER,
+  updated_at TIMESTAMPTZ DEFAULT NOW(),
+  UNIQUE(candidate_id, company_id, role_title)
 );
 
 INSERT INTO events (id, name, event_date, starts_at, ends_at)

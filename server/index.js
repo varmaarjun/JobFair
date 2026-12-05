@@ -44,13 +44,40 @@ const companies = [
   { id: 'c3', name: 'Meridian Finance', contactPerson: 'Meera Shah', contactEmail: 'hiring@meridian.example', contactPhone: '+91 90000 00003', location: 'Mumbai', table: 'B-01', accent: '#7c3aed', pin: '659208', roles: [{ title: 'Finance Associate', vacancies: 6, minimumQualification: 'Bachelor', minimumExperience: 0, skills: ['Excel', 'Accounting'] }] }
 ]
 const candidates = [
-  { id: 'jf-1042', name: 'Aarav Sharma', role: 'Software Engineer', status: 'In Interview', outcome: null, companyId: 'c1', time: '10:30', table: 'A-01' },
-  { id: 'jf-1088', name: 'Priya Nair', role: 'Frontend Developer', status: 'Next', outcome: null, companyId: 'c1', time: '10:45', table: 'A-01' },
-  { id: 'jf-1121', name: 'Daniel Thomas', role: 'QA Analyst', status: 'Waiting', outcome: null, companyId: 'c1', time: '11:00', table: 'A-01' },
-  { id: 'jf-1204', name: 'Sara Khan', role: 'Data Analyst', status: 'In Interview', outcome: null, companyId: 'c2', time: '10:30', table: 'A-02' },
-  { id: 'jf-1237', name: 'Rohan Mehta', role: 'Backend Developer', status: 'Next', outcome: null, companyId: 'c2', time: '10:45', table: 'A-02' },
-  { id: 'jf-1301', name: 'Maya Iyer', role: 'Finance Associate', status: 'Waiting', outcome: null, companyId: 'c3', time: '10:50', table: 'B-01' }
+  { id: 'jf-1042', name: 'Aarav Sharma', role: 'Software Engineer', status: 'In Interview', outcome: null, companyId: 'c1', time: '10:30', table: 'A-01', skills: ['JavaScript', 'SQL', 'Communication'], qualification: 'Bachelor', experienceYears: 2 },
+  { id: 'jf-1088', name: 'Priya Nair', role: 'Frontend Developer', status: 'Next', outcome: null, companyId: 'c1', time: '10:45', table: 'A-01', skills: ['JavaScript', 'React', 'CSS'], qualification: 'Bachelor', experienceYears: 1 },
+  { id: 'jf-1121', name: 'Daniel Thomas', role: 'QA Analyst', status: 'Waiting', outcome: null, companyId: 'c1', time: '11:00', table: 'A-01', skills: ['Testing', 'Communication'], qualification: 'Diploma', experienceYears: 0 },
+  { id: 'jf-1204', name: 'Sara Khan', role: 'Data Analyst', status: 'In Interview', outcome: null, companyId: 'c2', time: '10:30', table: 'A-02', skills: ['Excel', 'Data Visualization'], qualification: 'Bachelor', experienceYears: 3 },
+  { id: 'jf-1237', name: 'Rohan Mehta', role: 'Backend Developer', status: 'Next', outcome: null, companyId: 'c2', time: '10:45', table: 'A-02', skills: ['Java', 'Spring', 'SQL'], qualification: 'Bachelor', experienceYears: 2 },
+  { id: 'jf-1301', name: 'Maya Iyer', role: 'Finance Associate', status: 'Waiting', outcome: null, companyId: 'c3', time: '10:50', table: 'B-01', skills: ['Excel', 'Accounting'], qualification: 'Bachelor', experienceYears: 1 }
 ]
+
+const candidateAssignments = []
+
+const qualificationRank = { None: 0, 'High School': 1, Diploma: 2, Bachelor: 3, Master: 4, PhD: 5 }
+
+function calculateMatch(candidate, role) {
+  const candidateSkills = (candidate.skills || []).map(skill => skill.toLowerCase())
+  const requiredSkills = (role.skills || []).map(skill => skill.toLowerCase())
+  const skillMatches = requiredSkills.filter(skill => candidateSkills.includes(skill)).length
+  const skillScore = requiredSkills.length ? (skillMatches / requiredSkills.length) * 50 : 25
+  const titleMatch = candidate.role?.toLowerCase().includes(role.title?.toLowerCase()) || role.title?.toLowerCase().includes(candidate.role?.toLowerCase())
+  const titleScore = titleMatch ? 25 : 0
+  const qualificationMet = (qualificationRank[candidate.qualification] || 0) >= (qualificationRank[role.minimumQualification] || 0)
+  const qualificationScore = qualificationMet ? 15 : -20
+  const experienceMet = (candidate.experienceYears || 0) >= (role.minimumExperience || 0)
+  const experienceScore = experienceMet ? 10 : -15
+  return Math.max(0, Math.round(skillScore + titleScore + qualificationScore + experienceScore))
+}
+
+function assignCandidateToCompanies(candidate) {
+  return companies.flatMap(company => (company.roles || []).map(role => ({
+    candidateId: candidate.id,
+    companyId: company.id,
+    roleTitle: role.title,
+    matchScore: calculateMatch(candidate, role)
+  })).filter(match => match.matchScore >= 50)).sort((a, b) => b.matchScore - a.matchScore)
+}
 
 function randomSixDigitPin() {
   let pin
@@ -73,12 +100,16 @@ const publicCompany = company => ({ id: company.id, name: company.name, contactP
 app.get('/api/health', (_req, res) => res.json({ ok: true, database: pool ? 'postgresql' : 'in-memory' }))
 app.get('/api/event', (_req, res) => res.json({ event, companies: companies.map(publicCompany) }))
 app.get('/api/display', (_req, res) => {
-  const data = companies.map(company => ({
-    company: publicCompany(company),
-    current: candidates.find(candidate => candidate.companyId === company.id && candidate.status === 'In Interview') || null,
-    next: candidates.find(candidate => candidate.companyId === company.id && candidate.status === 'Next') || null,
-    waiting: candidates.filter(candidate => candidate.companyId === company.id && candidate.status === 'Waiting')
-  }))
+  const data = companies.map(company => {
+    const assignments = candidateAssignments.filter(item => item.companyId === company.id)
+    const fromAssignment = assignment => candidates.find(candidate => candidate.id === assignment?.candidateId) || null
+    return {
+      company: publicCompany(company),
+      current: fromAssignment(assignments.find(item => item.status === 'In Interview')),
+      next: fromAssignment(assignments.find(item => item.status === 'Next')),
+      waiting: assignments.filter(item => item.status === 'Waiting').map(fromAssignment).filter(Boolean)
+    }
+  })
   res.json(data)
 })
 app.get('/api/recruiter/:companyId', requireStaff('staff'), (req, res) => {
@@ -87,13 +118,17 @@ app.get('/api/recruiter/:companyId', requireStaff('staff'), (req, res) => {
   }
   const company = companies.find(item => item.id === req.params.companyId)
   if (!company) return res.status(404).json({ error: 'Company not found' })
-  const queue = candidates.filter(candidate => candidate.companyId === company.id)
+  const assignments = candidateAssignments.filter(item => item.companyId === company.id)
+  const queueCandidate = assignment => {
+    const candidate = candidates.find(item => item.id === assignment?.candidateId)
+    return candidate ? { ...candidate, role: assignment.roleTitle, matchScore: assignment.matchScore } : null
+  }
   res.json({
     company,
-    current: queue.find(candidate => candidate.status === 'In Interview') || null,
-    next: queue.find(candidate => candidate.status === 'Next') || null,
-    waiting: queue.filter(candidate => candidate.status === 'Waiting'),
-    completed: queue.filter(candidate => candidate.outcome)
+    current: queueCandidate(assignments.find(item => item.status === 'In Interview')),
+    next: queueCandidate(assignments.find(item => item.status === 'Next')),
+    waiting: assignments.filter(item => item.status === 'Waiting').map(queueCandidate).filter(Boolean),
+    completed: assignments.filter(item => item.outcome).map(queueCandidate).filter(Boolean)
   })
 })
 app.post('/api/recruiter/:companyId/outcome', requireStaff('staff'), async (req, res) => {
@@ -104,32 +139,23 @@ app.post('/api/recruiter/:companyId/outcome', requireStaff('staff'), async (req,
   const allowed = ['Shortlisted', 'Hired', 'Rejected']
   if (!allowed.includes(outcome)) return res.status(400).json({ error: 'Invalid outcome' })
 
-  const candidate = candidates.find(item => item.id === candidateId && item.companyId === req.params.companyId)
-  if (!candidate) return res.status(404).json({ error: 'Candidate not found' })
-  if (candidate.status !== 'In Interview') return res.status(409).json({ error: 'Candidate is not currently in interview' })
+  const assignment = candidateAssignments.find(item => item.candidateId === candidateId && item.companyId === req.params.companyId && item.status === 'In Interview')
+  if (!assignment) return res.status(409).json({ error: 'Candidate is not currently in interview for this company' })
 
-  candidate.status = 'Completed'
-  candidate.outcome = outcome
+  const candidate = candidates.find(item => item.id === candidateId)
+  assignment.status = 'Completed'
+  assignment.outcome = outcome
 
-  const next = candidates
-    .filter(item => item.companyId === req.params.companyId && item.status === 'Next')
-    .sort((a, b) => a.time.localeCompare(b.time))[0]
+  const waiting = candidateAssignments
+    .filter(item => item.companyId === req.params.companyId && item.status === 'Waiting')
+    .sort((a, b) => b.matchScore - a.matchScore)
+  waiting.forEach((item, index) => { item.status = index === 0 ? 'Next' : 'Waiting'; item.queuePosition = index + 1 })
 
-  if (next) {
-    next.status = 'In Interview'
+  if (pool) {
+    await pool.query(`UPDATE candidate_assignments SET status='Completed', outcome=$1, updated_at=NOW() WHERE candidate_id=$2 AND company_id=$3`, [outcome, candidateId, req.params.companyId]).catch(error => console.error('Failed to persist assignment outcome:', error.message))
   }
-  advanceQueue(req.params.companyId)
-
-  const waitingNext = candidates
-    .find(item => item.companyId === req.params.companyId && item.status === 'Next')
-  if (!next && waitingNext) waitingNext.status = 'In Interview'
 
   io.emit('queues:changed', { companyId: req.params.companyId, source: 'outcome' })
-  if (pool) {
-    await pool.query(`UPDATE candidates SET status='Completed', outcome=$1, updated_at=NOW() WHERE id=$2 AND event_id='job-fair-2026'`, [candidate.outcome, candidate.id]).catch(error => console.error('Failed to persist outcome:', error.message))
-    const activeCandidate = candidates.find(item => item.companyId === req.params.companyId && item.status === 'In Interview')
-    if (activeCandidate) await pool.query(`UPDATE candidates SET status='In Interview', updated_at=NOW() WHERE id=$1`, [activeCandidate.id]).catch(error => console.error('Failed to persist next candidate:', error.message))
-  }
   res.json({ ok: true, candidate, companyId: req.params.companyId })
 })
 app.post('/api/organizer/assignment', requireStaff('organizer'), (req, res) => {
@@ -224,12 +250,22 @@ app.post('/api/organizer/candidates/import', requireStaff('organizer'), upload.s
         outcome: null,
         companyId: row.companyId || row.company_id || null,
         time: row.time || '09:00',
-        table: row.table || ''
+        table: row.table || '',
+        qualification: row.qualification || 'None',
+        experienceYears: Math.max(0, Number(row.experienceYears || row.experience_years || 0)),
+        skills: String(row.skills || '').split(',').map(skill => skill.trim()).filter(Boolean),
       }
       if (!candidate.name) throw new Error(`Row ${index + 1} is missing name`)
       candidates.push(candidate)
+      const matches = assignCandidateToCompanies(candidate)
+      matches.forEach((match, position) => {
+        candidateAssignments.push({ ...match, status: position === 0 ? 'Next' : 'Waiting', outcome: null, queuePosition: position + 1 })
+        if (pool) {
+          pool.query(`INSERT INTO candidate_assignments (event_id, candidate_id, company_id, role_title, match_score, status, queue_position) VALUES ('job-fair-2026',$1,$2,$3,$4,$5,$6) ON CONFLICT (candidate_id, company_id, role_title) DO UPDATE SET match_score=EXCLUDED.match_score, status=EXCLUDED.status, queue_position=EXCLUDED.queue_position`, [match.candidateId, match.companyId, match.roleTitle, match.matchScore, position === 0 ? 'Next' : 'Waiting', position + 1]).catch(error => console.error('Failed to persist assignment:', error.message))
+        }
+      })
       if (pool) {
-        pool.query(`INSERT INTO candidates (id, event_id, company_id, name, role, status, interview_time, table_number) VALUES ($1,'job-fair-2026',$2,$3,$4,$5,$6,$7) ON CONFLICT (id) DO UPDATE SET company_id=EXCLUDED.company_id, name=EXCLUDED.name, role=EXCLUDED.role, status=EXCLUDED.status, interview_time=EXCLUDED.interview_time, table_number=EXCLUDED.table_number`, [candidate.id, candidate.companyId, candidate.name, candidate.role, candidate.status, candidate.time, candidate.table]).catch(error => console.error('Failed to persist candidate:', error.message))
+        pool.query(`INSERT INTO candidates (id, event_id, company_id, name, role, qualification, experience_years, skills, status, interview_time, table_number) VALUES ($1,'job-fair-2026',NULL,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (id) DO UPDATE SET name=EXCLUDED.name, role=EXCLUDED.role, qualification=EXCLUDED.qualification, experience_years=EXCLUDED.experience_years, skills=EXCLUDED.skills, status=EXCLUDED.status, interview_time=EXCLUDED.interview_time, table_number=EXCLUDED.table_number`, [candidate.id, candidate.name, candidate.role, candidate.qualification, candidate.experienceYears, candidate.skills, candidate.status, candidate.time, candidate.table]).catch(error => console.error('Failed to persist candidate:', error.message))
       }
       return candidate
     })
@@ -239,6 +275,20 @@ app.post('/api/organizer/candidates/import', requireStaff('organizer'), upload.s
     res.status(400).json({ error: error.message })
   }
 })
+
+function rebuildCompanyQueues() {
+  for (const company of companies) {
+    const queue = candidateAssignments
+      .filter(item => item.companyId === company.id)
+      .sort((a, b) => b.matchScore - a.matchScore)
+    queue.forEach((item, index) => {
+      if (item.status !== 'Completed') {
+        item.status = index === 0 ? 'Next' : 'Waiting'
+        item.queuePosition = index + 1
+      }
+    })
+  }
+}
 
 async function initializePersistentData() {
   if (!pool) return
