@@ -31,7 +31,7 @@ CREATE TABLE IF NOT EXISTS audit_log (
   id BIGSERIAL PRIMARY KEY,
   event_id TEXT,
   actor TEXT,
-  action TEXT NOT NOT NULL,
+  action TEXT NOT NULL,
   candidate_id TEXT,
   company_id TEXT,
   details JSONB,
