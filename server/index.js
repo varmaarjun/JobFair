@@ -215,6 +215,47 @@ app.post('/api/organizer/assignment', requireStaff('organizer'), (req, res) => {
   res.json(company)
 })
 app.get('/api/candidates', (_req, res) => res.json(candidates))
+
+app.put('/api/organizer/candidates/:candidateId', requireStaff('organizer'), (req, res) => {
+  const candidate = candidates.find(item => item.id === req.params.candidateId)
+  if (!candidate) return res.status(404).json({ error: 'Candidate not found' })
+
+  candidate.name = String(req.body.name || candidate.name).trim()
+  candidate.role = String(req.body.role || candidate.role).trim()
+  candidate.qualification = String(req.body.qualification || candidate.qualification || 'None').trim()
+  candidate.experienceYears = Math.max(0, Number(req.body.experienceYears ?? candidate.experienceYears ?? 0))
+  candidate.skills = Array.isArray(req.body.skills) ? req.body.skills.map(skill => String(skill).trim()).filter(Boolean) : String(req.body.skills || '').split(',').map(skill => skill.trim()).filter(Boolean)
+
+  candidateAssignments.splice(0, candidateAssignments.length, ...candidateAssignments.filter(item => item.candidateId !== candidate.id))
+  assignCandidateToCompanies(candidate).forEach((match, position) => {
+    candidateAssignments.push({ ...match, status: position === 0 ? 'Next' : 'Waiting', outcome: null, queuePosition: position + 1 })
+  })
+
+  if (pool) {
+    pool.query(`UPDATE candidates SET name=$1, role=$2, qualification=$3, experience_years=$4, skills=$5, updated_at=NOW() WHERE id=$6`, [candidate.name, candidate.role, candidate.qualification, candidate.experienceYears, candidate.skills, candidate.id]).catch(error => console.error('Failed to update candidate:', error.message))
+    pool.query(`DELETE FROM candidate_assignments WHERE candidate_id=$1`, [candidate.id]).catch(error => console.error('Failed to reset candidate assignments:', error.message))
+  }
+
+  io.emit('queues:changed', { source: 'candidate-updated' })
+  res.json(candidate)
+})
+
+app.delete('/api/organizer/candidates/:candidateId', requireStaff('organizer'), (req, res) => {
+  const index = candidates.findIndex(item => item.id === req.params.candidateId)
+  if (index === -1) return res.status(404).json({ error: 'Candidate not found' })
+
+  const [deleted] = candidates.splice(index, 1)
+  candidateAssignments.splice(0, candidateAssignments.length, ...candidateAssignments.filter(item => item.candidateId !== deleted.id))
+
+  if (pool) {
+    pool.query(`DELETE FROM candidate_assignments WHERE candidate_id=$1`, [deleted.id]).catch(error => console.error('Failed to delete candidate assignments:', error.message))
+    pool.query(`DELETE FROM candidates WHERE id=$1`, [deleted.id]).catch(error => console.error('Failed to delete candidate:', error.message))
+  }
+
+  io.emit('queues:changed', { source: 'candidate-deleted' })
+  res.json({ ok: true, deleted })
+})
+
 app.post('/api/check-in/:candidateId', (req, res) => {
   const candidate = candidates.find(item => item.id === req.params.candidateId)
   if (!candidate) return res.status(404).json({ error: 'Candidate not found' })

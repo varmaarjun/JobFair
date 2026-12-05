@@ -244,6 +244,7 @@ function OrganizerDashboard({ session }) {
   const [organizerTab, setOrganizerTab] = useState('company')
   const [candidateList, setCandidateList] = useState([])
   const [bulkMessage, setBulkMessage] = useState('')
+  const [editingCandidate, setEditingCandidate] = useState(null)
 
   useEffect(() => {
     getJson('/api/event').then(data => {
@@ -308,6 +309,29 @@ function OrganizerDashboard({ session }) {
     link.download = `${type}-import-template.csv`
     link.click()
     URL.revokeObjectURL(url)
+  }
+
+  const saveCandidate = async event => {
+    event.preventDefault()
+    const response = await fetch(`/api/organizer/candidates/${editingCandidate.id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${session?.token}` },
+      body: JSON.stringify(editingCandidate)
+    })
+    if (!response.ok) return
+    const updated = await response.json()
+    setCandidateList(previous => previous.map(candidate => candidate.id === updated.id ? updated : candidate))
+    setEditingCandidate(null)
+  }
+
+  const deleteCandidate = async candidate => {
+    if (!window.confirm(`Delete ${candidate.name}?`)) return
+    const response = await fetch(`/api/organizer/candidates/${candidate.id}`, {
+      method: 'DELETE',
+      headers: { 'Authorization': `Bearer ${session?.token}` }
+    })
+    if (!response.ok) return
+    setCandidateList(previous => previous.filter(item => item.id !== candidate.id))
   }
 
   const uploadBulkFile = async (type, event) => {
@@ -383,14 +407,28 @@ function OrganizerDashboard({ session }) {
                   <div>{candidate.experienceYears}</div>
                   <div>{(candidate.skills || []).join(', ')}</div>
                   <div className="action-buttons">
-                    <button className="edit">Edit</button>
-                    <button className="delete">Delete</button>
+                    <button className="edit" onClick={() => setEditingCandidate({ ...candidate, skills: (candidate.skills || []).join(', ') })}>Edit</button>
+                    <button className="delete" onClick={() => deleteCandidate(candidate)}>Delete</button>
                   </div>
                 </div>
               ))}
             </div>
           </div>
         </section>
+      )}
+
+      {editingCandidate && (
+        <div className="login-overlay">
+          <form className="candidate-edit-modal" onSubmit={saveCandidate}>
+            <h2>Edit Candidate</h2>
+            <label>Name<input value={editingCandidate.name || ''} onChange={event => setEditingCandidate(previous => ({ ...previous, name: event.target.value }))} required /></label>
+            <label>Role<input value={editingCandidate.role || ''} onChange={event => setEditingCandidate(previous => ({ ...previous, role: event.target.value }))} required /></label>
+            <label>Qualification<select value={editingCandidate.qualification || 'None'} onChange={event => setEditingCandidate(previous => ({ ...previous, qualification: event.target.value }))}><option>None</option><option>High School</option><option>Diploma</option><option>Bachelor</option><option>Master</option><option>PhD</option></select></label>
+            <label>Experience (years)<input type="number" min="0" value={editingCandidate.experienceYears || 0} onChange={event => setEditingCandidate(previous => ({ ...previous, experienceYears: event.target.value }))} /></label>
+            <label>Skills<input value={editingCandidate.skills || ''} onChange={event => setEditingCandidate(previous => ({ ...previous, skills: event.target.value }))} placeholder="SQL, Python, Communication" /></label>
+            <div className="modal-actions"><button type="button" onClick={() => setEditingCandidate(null)}>Cancel</button><button type="submit">Save Candidate</button></div>
+          </form>
+        </div>
       )}
 
       {organizerTab === 'mis' && (
