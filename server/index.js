@@ -80,6 +80,30 @@ function assignCandidateToCompanies(candidate) {
   })).filter(match => match.matchScore >= 50)).sort((a, b) => b.matchScore - a.matchScore)
 }
 
+function formatQueueTime(queuePosition) {
+  const minutes = 9 * 60 + Math.max(0, (Number(queuePosition) || 1) - 1) * 5
+  const hours = Math.floor(minutes / 60)
+  const mins = minutes % 60
+  return `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}`
+}
+
+function rebuildCompanyQueue(companyId) {
+  const queue = candidateAssignments
+    .filter(item => item.companyId === companyId && item.status !== 'Completed')
+    .sort((a, b) => b.matchScore - a.matchScore)
+
+  let active = candidateAssignments.find(item => item.companyId === companyId && item.status === 'In Interview')
+  queue.forEach((item, index) => {
+    item.queuePosition = index + 1
+    item.time = formatQueueTime(item.queuePosition)
+  })
+
+  if (!active) {
+    const next = queue.find(item => item.status === 'Next') || queue[0]
+    if (next) next.status = 'Next'
+  }
+}
+
 function randomSixDigitPin() {
   let pin
   do pin = String(Math.floor(100000 + Math.random() * 900000)); while (companies.some(company => company.pin === pin))
@@ -127,7 +151,8 @@ app.get('/api/recruiter/:companyId', requireStaff('staff'), (req, res) => {
       role: assignment.roleTitle,
       matchScore: assignment.matchScore,
       status: assignment.status,
-      outcome: assignment.outcome
+      outcome: assignment.outcome,
+      time: formatQueueTime(assignment.queuePosition)
     } : null
   }
   res.json({
@@ -156,7 +181,10 @@ app.post('/api/recruiter/:companyId/outcome', requireStaff('staff'), async (req,
   const waiting = candidateAssignments
     .filter(item => item.companyId === req.params.companyId && item.status === 'Waiting')
     .sort((a, b) => b.matchScore - a.matchScore)
-  waiting.forEach((item, index) => { item.status = index === 0 ? 'In Interview' : 'Waiting'; item.queuePosition = index + 1 })
+  waiting.forEach((item, index) => {
+    item.status = index === 0 ? 'Next' : 'Waiting'
+  })
+  rebuildCompanyQueue(req.params.companyId)
 
   if (pool) {
     await pool.query(`UPDATE candidate_assignments SET status='Completed', outcome=$1, updated_at=NOW() WHERE candidate_id=$2 AND company_id=$3`, [outcome, candidateId, req.params.companyId]).catch(error => console.error('Failed to persist assignment outcome:', error.message))
@@ -348,7 +376,7 @@ app.post('/api/organizer/candidates/import', requireStaff('organizer'), upload.s
       candidates.push(candidate)
       const matches = assignCandidateToCompanies(candidate)
       for (const [position, match] of matches.entries()) {
-        candidateAssignments.push({ ...match, status: position === 0 ? 'Next' : 'Waiting', outcome: null, queuePosition: position + 1 })
+        candidateAssignments.push({ ...match, status: position === 0 ? 'Next' : 'Waiting', outcome: null, queuePosition: position + 1, time: formatQueueTime(position + 1) })
         if (pool) {
           await pool.query(`INSERT INTO candidate_assignments (event_id, candidate_id, company_id, role_title, match_score, status, queue_position) VALUES ('job-fair-2026',$1,$2,$3,$4,$5,$6) ON CONFLICT (candidate_id, company_id, role_title) DO UPDATE SET match_score=EXCLUDED.match_score, status=EXCLUDED.status, queue_position=EXCLUDED.queue_position`, [match.candidateId, match.companyId, match.roleTitle, match.matchScore, position === 0 ? 'Next' : 'Waiting', position + 1]).catch(error => console.error('Failed to persist assignment:', error.message))
         }
@@ -438,7 +466,7 @@ async function initializePersistentData() {
     }
 
     const assignmentResult = await pool.query(`SELECT candidate_id, company_id, role_title, match_score, status, outcome, queue_position FROM candidate_assignments WHERE event_id = 'job-fair-2026' ORDER BY match_score DESC`)
-    candidateAssignments.splice(0, candidateAssignments.length, ...assignmentResult.rows.map(row => ({ candidateId: row.candidate_id, companyId: row.company_id, roleTitle: row.role_title, matchScore: row.match_score, status: row.status, outcome: row.outcome, queuePosition: row.queue_position })))
+    candidateAssignments.splice(0, candidateAssignments.length, ...assignmentResult.rows.map((row, index) => ({ candidateId: row.candidate_id, companyId: row.company_id, roleTitle: row.role_title, matchScore: row.match_score, status: row.status, outcome: row.outcome, queuePosition: row.queue_position || index + 1, time: formatQueueTime(row.queue_position || index + 1) })))
   } catch (error) {
     console.error('PostgreSQL initialization failed:', error.message)
   }
