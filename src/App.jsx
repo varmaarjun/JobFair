@@ -131,7 +131,23 @@ function RecruiterDashboard({ session }) {
   const setOutcome = async outcome => {
     if (!queue?.current || saving) return
     setSaving(true)
-    await fetch(`/api/recruiter/${companyId}/outcome`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${session?.token}` }, body: JSON.stringify({ candidateId: queue.current.id, outcome }) }).then(r => r.ok ? r.json() : Promise.reject()).then(() => getJson(`/api/recruiter/${companyId}`, { headers: { 'Authorization': `Bearer ${session?.token}` } }).then(setQueue)).catch(() => {}).finally(() => setSaving(false))
+    try {
+      const response = await fetch(`/api/recruiter/${companyId}/outcome`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${session?.token}` },
+        body: JSON.stringify({ candidateId: queue.current.id, outcome })
+      })
+      if (!response.ok) {
+        const data = await response.json()
+        throw new Error(data.error || 'Unable to save outcome')
+      }
+      const updatedQueue = await getJson(`/api/recruiter/${companyId}`, { headers: { 'Authorization': `Bearer ${session?.token}` } })
+      setQueue(updatedQueue)
+    } catch (error) {
+      alert(error.message || 'Unable to save outcome')
+    } finally {
+      setSaving(false)
+    }
   }
 
   const startInterview = async () => {
@@ -201,7 +217,7 @@ function RecruiterDashboard({ session }) {
               <h3>Completed interviews</h3>
               {queue.completed.map(candidate => (
                 <div className="completed-row" key={candidate.id}>
-                  <strong>{candidate.name}</strong><span>{candidate.role}</span><b className={`outcome-${candidate.outcome.toLowerCase()}`}>{candidate.outcome}</b>
+                  <strong>{candidate.name}</strong><span>{candidate.role}</span><b className={`outcome-${String(candidate.outcome || '').toLowerCase()}`}>{candidate.outcome || 'Not recorded'}</b>
                 </div>
               ))}
             </section>
@@ -365,7 +381,7 @@ function OrganizerDashboard({ session }) {
                   <div>{candidate.role}</div>
                   <div>{candidate.qualification}</div>
                   <div>{candidate.experienceYears}</div>
-                  <div>{candidate.skills.join(', ')}</div>
+                  <div>{(candidate.skills || []).join(', ')}</div>
                   <div className="action-buttons">
                     <button className="edit">Edit</button>
                     <button className="delete">Delete</button>
