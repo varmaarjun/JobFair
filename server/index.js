@@ -268,7 +268,7 @@ app.post('/api/organizer/companies', requireStaff('organizer'), async (req, res)
   io.emit('queues:changed', { companyId: id, source: 'company-added' })
   res.status(201).json(company)
 })
-app.post('/api/organizer/candidates/import', requireStaff('organizer'), upload.single('file'), (req, res) => {
+app.post('/api/organizer/candidates/import', requireStaff('organizer'), upload.single('file'), async (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'CSV or Excel file is required' })
   try {
     const fileName = req.file.originalname.toLowerCase()
@@ -279,7 +279,8 @@ app.post('/api/organizer/candidates/import', requireStaff('organizer'), upload.s
     } else {
       rows = parseCsv(req.file.buffer.toString('utf8'), { columns: true, skip_empty_lines: true, trim: true })
     }
-    const imported = rows.map((row, index) => {
+    const imported = []
+    for (const [index, row] of rows.entries()) {
       const candidate = {
         id: row.id || `jf-${String(candidates.length + index + 1).padStart(4, '0')}`,
         name: row.name,
@@ -291,29 +292,29 @@ app.post('/api/organizer/candidates/import', requireStaff('organizer'), upload.s
         table: row.table || '',
         qualification: row.qualification || 'None',
         experienceYears: Math.max(0, Number(row.experienceYears || row.experience_years || 0)),
-        skills: String(row.skills || '').split(',').map(skill => skill.trim()).filter(Boolean),
+        skills: String(row.skills || '').split(',').map(skill => skill.trim()).filter(Boolean)
       }
       if (!candidate.name) throw new Error(`Row ${index + 1} is missing name`)
       candidates.push(candidate)
       const matches = assignCandidateToCompanies(candidate)
-      matches.forEach((match, position) => {
+      for (const [position, match] of matches.entries()) {
         candidateAssignments.push({ ...match, status: position === 0 ? 'Next' : 'Waiting', outcome: null, queuePosition: position + 1 })
         if (pool) {
-          pool.query(`INSERT INTO candidate_assignments (event_id, candidate_id, company_id, role_title, match_score, status, queue_position) VALUES ('job-fair-2026',$1,$2,$3,$4,$5,$6) ON CONFLICT (candidate_id, company_id, role_title) DO UPDATE SET match_score=EXCLUDED.match_score, status=EXCLUDED.status, queue_position=EXCLUDED.queue_position`, [match.candidateId, match.companyId, match.roleTitle, match.matchScore, position === 0 ? 'Next' : 'Waiting', position + 1]).catch(error => console.error('Failed to persist assignment:', error.message))
+          await pool.query(`INSERT INTO candidate_assignments (event_id, candidate_id, company_id, role_title, match_score, status, queue_position) VALUES ('job-fair-2026',$1,$2,$3,$4,$5,$6) ON CONFLICT (candidate_id, company_id, role_title) DO UPDATE SET match_score=EXCLUDED.match_score, status=EXCLUDED.status, queue_position=EXCLUDED.queue_position`, [match.candidateId, match.companyId, match.roleTitle, match.matchScore, position === 0 ? 'Next' : 'Waiting', position + 1]).catch(error => console.error('Failed to persist assignment:', error.message))
         }
-      })
-      if (pool) {
-        pool.query(`INSERT INTO candidates (id, event_id, company_id, name, role, qualification, experience_years, skills, status, interview_time, table_number) VALUES ($1,'job-fair-2026',NULL,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (id) DO UPDATE SET name=EXCLUDED.name, role=EXCLUDED.role, qualification=EXCLUDED.qualification, experience_years=EXCLUDED.experience_years, skills=EXCLUDED.skills, status=EXCLUDED.status, interview_time=EXCLUDED.interview_time, table_number=EXCLUDED.table_number`, [candidate.id, candidate.name, candidate.role, candidate.qualification, candidate.experienceYears, candidate.skills, candidate.status, candidate.time, candidate.table]).catch(error => console.error('Failed to persist candidate:', error.message))
       }
-      return candidate
-    })
+      if (pool) {
+        await pool.query(`INSERT INTO candidates (id, event_id, company_id, name, role, qualification, experience_years, skills, status, interview_time, table_number) VALUES ($1,'job-fair-2026',NULL,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (id) DO UPDATE SET name=EXCLUDED.name, role=EXCLUDED.role, qualification=EXCLUDED.qualification, experience_years=EXCLUDED.experience_years, skills=EXCLUDED.skills, status=EXCLUDED.status, interview_time=EXCLUDED.interview_time, table_number=EXCLUDED.table_number`, [candidate.id, candidate.name, candidate.role, candidate.qualification, candidate.experienceYears, candidate.skills, candidate.status, candidate.time, candidate.table]).catch(error => console.error('Failed to persist candidate:', error.message))
+      }
+      imported.push(candidate)
+    }
     io.emit('queues:changed', { source: 'candidate-import' })
     res.status(201).json({ imported: imported.length, candidates: imported })
   } catch (error) {
     res.status(400).json({ error: error.message })
   }
 })
-app.post('/api/organizer/company/import', requireStaff('organizer'), upload.single('file'), (req, res) => {
+app.post('/api/organizer/company/import', requireStaff('organizer'), upload.single('file'), async (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'CSV or Excel file is required' })
   try {
     const fileName = req.file.originalname.toLowerCase()
@@ -335,14 +336,18 @@ app.post('/api/organizer/company/import', requireStaff('organizer'), upload.sing
     })
 
     let imported = 0
-    grouped.forEach(company => {
+    for (const company of grouped.values()) {
       if (!company.roles.length) throw new Error(`Company ${company.name} has no job role`)
       const id = `c${String(companies.length + 1).padStart(3, '0')}`
       let pin
       do pin = randomSixDigitPin(); while (companies.some(item => item.pin === pin))
-      companies.push({ id, ...company, accent: '#2563eb', pin })
+      const insertedCompany = { id, ...company, accent: '#2563eb', pin }
+      companies.push(insertedCompany)
+      if (pool) {
+        await pool.query(`INSERT INTO companies (id, event_id, name, contact_person, contact_email, contact_phone, location, table_number, accent, pin, roles) VALUES ($1,'job-fair-2026',$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT (id) DO UPDATE SET name=EXCLUDED.name, contact_person=EXCLUDED.contact_person, contact_email=EXCLUDED.contact_email, contact_phone=EXCLUDED.contact_phone, location=EXCLUDED.location, table_number=EXCLUDED.table_number, accent=EXCLUDED.accent, pin=EXCLUDED.pin, roles=EXCLUDED.roles`, [id, company.name, company.contactPerson, company.contactEmail, company.contactPhone, company.location, company.table, '#2563eb', pin, JSON.stringify(company.roles)]).catch(error => console.error('Failed to persist company import:', error.message))
+      }
       imported += 1
-    })
+    }
 
     io.emit('queues:changed', { source: 'company-import' })
     res.status(201).json({ imported })
@@ -375,12 +380,15 @@ async function initializePersistentData() {
       companies.splice(0, companies.length)
     }
 
-    const candidateResult = await pool.query(`SELECT id, company_id, name, role, status, outcome, interview_time, table_number FROM candidates WHERE event_id = 'job-fair-2026' ORDER BY interview_time, name`)
+    const candidateResult = await pool.query(`SELECT id, company_id, name, role, qualification, experience_years, skills, status, outcome, interview_time, table_number FROM candidates WHERE event_id = 'job-fair-2026' ORDER BY interview_time, name`)
     if (candidateResult.rowCount > 0) {
-      candidates.splice(0, candidates.length, ...candidateResult.rows.map(row => ({ id: row.id, name: row.name, role: row.role, status: row.status, outcome: row.outcome, companyId: row.company_id, time: row.interview_time || '09:00', table: row.table_number || '' })))
+      candidates.splice(0, candidates.length, ...candidateResult.rows.map(row => ({ id: row.id, name: row.name, role: row.role, qualification: row.qualification || 'None', experienceYears: row.experience_years || 0, skills: row.skills || [], status: row.status, outcome: row.outcome, companyId: row.company_id, time: row.interview_time || '09:00', table: row.table_number || '' })))
     } else {
       candidates.splice(0, candidates.length)
     }
+
+    const assignmentResult = await pool.query(`SELECT candidate_id, company_id, role_title, match_score, status, outcome, queue_position FROM candidate_assignments WHERE event_id = 'job-fair-2026' ORDER BY match_score DESC`)
+    candidateAssignments.splice(0, candidateAssignments.length, ...assignmentResult.rows.map(row => ({ candidateId: row.candidate_id, companyId: row.company_id, roleTitle: row.role_title, matchScore: row.match_score, status: row.status, outcome: row.outcome, queuePosition: row.queue_position })))
   } catch (error) {
     console.error('PostgreSQL initialization failed:', error.message)
   }
