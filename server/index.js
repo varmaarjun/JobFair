@@ -122,7 +122,13 @@ app.get('/api/recruiter/:companyId', requireStaff('staff'), (req, res) => {
   const assignments = candidateAssignments.filter(item => item.companyId === company.id)
   const queueCandidate = assignment => {
     const candidate = candidates.find(item => item.id === assignment?.candidateId)
-    return candidate ? { ...candidate, role: assignment.roleTitle, matchScore: assignment.matchScore } : null
+    return candidate ? {
+      ...candidate,
+      role: assignment.roleTitle,
+      matchScore: assignment.matchScore,
+      status: assignment.status,
+      outcome: assignment.outcome
+    } : null
   }
   res.json({
     company,
@@ -150,10 +156,13 @@ app.post('/api/recruiter/:companyId/outcome', requireStaff('staff'), async (req,
   const waiting = candidateAssignments
     .filter(item => item.companyId === req.params.companyId && item.status === 'Waiting')
     .sort((a, b) => b.matchScore - a.matchScore)
-  waiting.forEach((item, index) => { item.status = index === 0 ? 'Next' : 'Waiting'; item.queuePosition = index + 1 })
+  waiting.forEach((item, index) => { item.status = index === 0 ? 'In Interview' : 'Waiting'; item.queuePosition = index + 1 })
 
   if (pool) {
     await pool.query(`UPDATE candidate_assignments SET status='Completed', outcome=$1, updated_at=NOW() WHERE candidate_id=$2 AND company_id=$3`, [outcome, candidateId, req.params.companyId]).catch(error => console.error('Failed to persist assignment outcome:', error.message))
+    for (const item of waiting) {
+      await pool.query(`UPDATE candidate_assignments SET status=$1, queue_position=$2, updated_at=NOW() WHERE candidate_id=$3 AND company_id=$4`, [item.status, item.queuePosition, item.candidateId, req.params.companyId]).catch(error => console.error('Failed to persist next queue state:', error.message))
+    }
   }
 
   io.emit('queues:changed', { companyId: req.params.companyId, source: 'outcome' })
