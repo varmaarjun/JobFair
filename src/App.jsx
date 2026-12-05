@@ -245,6 +245,7 @@ function OrganizerDashboard({ session }) {
   const [candidateList, setCandidateList] = useState([])
   const [bulkMessage, setBulkMessage] = useState('')
   const [editingCandidate, setEditingCandidate] = useState(null)
+  const [misData, setMisData] = useState(null)
 
   useEffect(() => {
     getJson('/api/event').then(data => {
@@ -309,6 +310,38 @@ function OrganizerDashboard({ session }) {
     link.download = `${type}-import-template.csv`
     link.click()
     URL.revokeObjectURL(url)
+  }
+
+  useEffect(() => {
+    if (organizerTab !== 'mis') return
+    getJson('/api/organizer/mis', { headers: { 'Authorization': `Bearer ${session?.token}` } }).then(setMisData).catch(() => {})
+  }, [organizerTab, session])
+
+  const downloadCsv = (filename, rows) => {
+    if (!rows.length) return
+    const headers = Object.keys(rows[0])
+    const escape = value => `"${String(value ?? '').replaceAll('"', '""')}"`
+    const csv = [headers.join(','), ...rows.map(row => headers.map(header => escape(row[header])).join(','))].join('\n')
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = filename
+    link.click()
+    URL.revokeObjectURL(url)
+  }
+
+  const downloadMisReport = type => {
+    if (type === 'candidate') {
+      downloadCsv('candidate-list.csv', candidateList.map(candidate => ({ id: candidate.id, name: candidate.name, role: candidate.role, qualification: candidate.qualification, experienceYears: candidate.experienceYears, skills: (candidate.skills || []).join('; ') })))
+    }
+    if (type === 'attendance') {
+      downloadCsv('attendance-report.csv', candidateList.map(candidate => ({ id: candidate.id, name: candidate.name, status: candidate.status || 'Waiting' })))
+    }
+    if (type === 'feedback') {
+      const completed = []
+      misData?.companyMetrics.forEach(company => completed.push({ company: company.name, shortlisted: company.shortlisted, hired: company.hired, rejected: company.rejected }))
+      downloadCsv('interview-feedback.csv', completed)
+    }
   }
 
   const saveCandidate = async event => {
@@ -433,14 +466,29 @@ function OrganizerDashboard({ session }) {
 
       {organizerTab === 'mis' && (
         <section className="mis-reports">
-          <header>
-            <h2>Management Information System</h2>
-          </header>
-          <div className="report-options">
-            <button className="report-button">Download Attendance Report</button>
-            <button className="report-button">Download Interview Feedback</button>
-            <button className="report-button">Download Candidate List</button>
-          </div>
+          <header><h2>Management Information System</h2></header>
+          {misData ? (
+            <>
+              <div className="mis-metrics">
+                <article><span>Companies</span><strong>{misData.companies}</strong></article>
+                <article><span>Candidates</span><strong>{misData.candidates}</strong></article>
+                <article><span>Active Interviews</span><strong>{misData.activeInterviews}</strong></article>
+                <article><span>Waiting</span><strong>{misData.waiting}</strong></article>
+                <article><span>Completed</span><strong>{misData.completed}</strong></article>
+              </div>
+
+              <div className="mis-charts">
+                <article className="mis-chart"><h3>Interview Outcomes</h3>{Object.entries(misData.outcomes).map(([label, value]) => <div className="chart-row" key={label}><span>{label}</span><div><i style={{ width: `${Math.max(value ? 8 : 0, value * 12)}%` }} /></div><b>{value}</b></div>)}</article>
+                <article className="mis-chart"><h3>Company Queue</h3>{misData.companyMetrics.map(company => <div className="chart-row" key={company.name}><span>{company.name}</span><div><i style={{ width: `${Math.max(company.candidates ? 8 : 0, company.candidates * 12)}%` }} /></div><b>{company.candidates}</b></div>)}</article>
+              </div>
+
+              <div className="report-options">
+                <button className="report-button" onClick={() => downloadMisReport('attendance')}>Download Attendance Report</button>
+                <button className="report-button" onClick={() => downloadMisReport('feedback')}>Download Interview Feedback</button>
+                <button className="report-button" onClick={() => downloadMisReport('candidate')}>Download Candidate List</button>
+              </div>
+            </>
+          ) : <p>Loading MIS data...</p>}
         </section>
       )}
 

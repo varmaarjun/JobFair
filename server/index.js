@@ -305,6 +305,38 @@ app.post('/api/auth/pin', (req, res) => {
   const token = jwt.sign({ role: 'staff', companyId: company.id, type: 'recruiter' }, jwtSecret, { expiresIn: '12h' })
   res.json({ token, role: 'staff', companyId: company.id, companyName: company.name })
 })
+app.get('/api/organizer/mis', requireStaff('organizer'), (_req, res) => {
+  const outcomeCounts = { Shortlisted: 0, Hired: 0, Rejected: 0 }
+  candidateAssignments.forEach(item => {
+    if (item.outcome && outcomeCounts[item.outcome] !== undefined) outcomeCounts[item.outcome] += 1
+  })
+
+  res.json({
+    companies: companies.length,
+    candidates: candidates.length,
+    assignments: candidateAssignments.length,
+    activeInterviews: candidateAssignments.filter(item => item.status === 'In Interview').length,
+    waiting: candidateAssignments.filter(item => item.status === 'Waiting').length,
+    next: candidateAssignments.filter(item => item.status === 'Next').length,
+    completed: candidateAssignments.filter(item => item.status === 'Completed').length,
+    outcomes: outcomeCounts,
+    companyMetrics: companies.map(company => {
+      const assignments = candidateAssignments.filter(item => item.companyId === company.id)
+      return {
+        name: company.name,
+        table: company.table,
+        candidates: assignments.length,
+        active: assignments.filter(item => item.status === 'In Interview').length,
+        waiting: assignments.filter(item => item.status === 'Waiting').length,
+        completed: assignments.filter(item => item.status === 'Completed').length,
+        hired: assignments.filter(item => item.outcome === 'Hired').length,
+        shortlisted: assignments.filter(item => item.outcome === 'Shortlisted').length,
+        rejected: assignments.filter(item => item.outcome === 'Rejected').length
+      }
+    })
+  })
+})
+
 app.get('/api/organizer/companies', requireStaff('organizer'), (_req, res) => {
   res.json(companies.map(company => ({ ...publicCompany(company), pin: company.pin })))
 })
