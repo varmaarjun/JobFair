@@ -96,7 +96,7 @@ app.get('/api/recruiter/:companyId', requireStaff('staff'), (req, res) => {
     completed: queue.filter(candidate => candidate.outcome)
   })
 })
-app.post('/api/recruiter/:companyId/outcome', requireStaff('staff'), (req, res) => {
+app.post('/api/recruiter/:companyId/outcome', requireStaff('staff'), async (req, res) => {
   if (req.session.type === 'recruiter' && req.session.companyId !== req.params.companyId) {
     return res.status(403).json({ error: 'You cannot update another recruiter company' })
   }
