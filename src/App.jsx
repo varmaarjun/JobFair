@@ -383,69 +383,78 @@ function OrganizerDashboard({ session }) {
         </section>
       )}
 
-      <section className="recruiter-manager">
-        <div className="manager-title"><span>Company recruiter access</span><h2>Add Company</h2></div>
-        <form className="recruiter-form company-form" onSubmit={addCompany}>
-          <label>Company name<input value={companyName} onChange={event => setCompanyName(event.target.value)} placeholder="Company name" required /></label>
-          <label>Table number<input value={companyTable} onChange={event => setCompanyTable(event.target.value)} placeholder="Table number" required /></label>
-          <label>Contact Person<input value={contactPerson} onChange={event => setContactPerson(event.target.value)} placeholder="Contact person" required /></label>
-          <label>Contact Email<input type="email" value={contactEmail} onChange={event => setContactEmail(event.target.value)} placeholder="name@company.com" required /></label>
-          <label>Contact Phone<input type="tel" value={contactPhone} onChange={event => setContactPhone(event.target.value)} placeholder="Phone number" required /></label>
-          <label>Location<input value={location} onChange={event => setLocation(event.target.value)} placeholder="City or office location" required /></label>
-          <div className="role-entry">
-            <div className="role-detail-grid">
-              <label>Job Title<input value={roleDraft.title} onChange={event => setRoleDraft(previous => ({ ...previous, title: event.target.value }))} placeholder="Software Engineer" /></label>
-              <label>Vacancies<input type="number" min="1" value={roleDraft.vacancies} onChange={event => setRoleDraft(previous => ({ ...previous, vacancies: event.target.value }))} /></label>
-              <label>Minimum Qualification<select value={roleDraft.minimumQualification} onChange={event => setRoleDraft(previous => ({ ...previous, minimumQualification: event.target.value }))}><option>None</option><option>High School</option><option>Diploma</option><option>Bachelor</option><option>Master</option><option>PhD</option></select></label>
-              <label>Minimum Experience (years)<input type="number" min="0" value={roleDraft.minimumExperience} onChange={event => setRoleDraft(previous => ({ ...previous, minimumExperience: event.target.value }))} /></label>
-              <label className="skills-field">Required Skills<input value={roleDraft.skills} onChange={event => setRoleDraft(previous => ({ ...previous, skills: event.target.value }))} placeholder="SQL, Python, Communication" /></label>
+      {organizerTab === 'company' && (
+        <section className="recruiter-manager">
+          <div className="manager-title"><span>Company recruiter access</span><h2>Add Company</h2></div>
+          <form className="recruiter-form company-form" onSubmit={addCompany}>
+            <label>Company name<input value={companyName} onChange={event => setCompanyName(event.target.value)} placeholder="Company name" required /></label>
+            <label>Table number<input value={companyTable} onChange={event => setCompanyTable(event.target.value)} placeholder="Table number" required /></label>
+            <label>Contact Person<input value={contactPerson} onChange={event => setContactPerson(event.target.value)} placeholder="Contact person" required /></label>
+            <label>Contact Email<input type="email" value={contactEmail} onChange={event => setContactEmail(event.target.value)} placeholder="name@company.com" required /></label>
+            <label>Contact Phone<input type="tel" value={contactPhone} onChange={event => setContactPhone(event.target.value)} placeholder="Phone number" required /></label>
+            <label>Location<input value={location} onChange={event => setLocation(event.target.value)} placeholder="City or office location" required /></label>
+            <div className="role-entry">
+              <div className="role-detail-grid">
+                <label>Job Title<input value={roleDraft.title} onChange={event => setRoleDraft(previous => ({ ...previous, title: event.target.value }))} placeholder="Software Engineer" /></label>
+                <label>Vacancies<input type="number" min="1" value={roleDraft.vacancies} onChange={event => setRoleDraft(previous => ({ ...previous, vacancies: event.target.value }))} /></label>
+                <label>Minimum Qualification<select value={roleDraft.minimumQualification} onChange={event => setRoleDraft(previous => ({ ...previous, minimumQualification: event.target.value }))}><option>None</option><option>High School</option><option>Diploma</option><option>Bachelor</option><option>Master</option><option>PhD</option></select></label>
+                <label>Minimum Experience (years)<input type="number" min="0" value={roleDraft.minimumExperience} onChange={event => setRoleDraft(previous => ({ ...previous, minimumExperience: event.target.value }))} /></label>
+                <label className="skills-field">Required Skills<input value={roleDraft.skills} onChange={event => setRoleDraft(previous => ({ ...previous, skills: event.target.value }))} placeholder="SQL, Python, Communication" /></label>
+              </div>
+              <button type="button" className="add-role-button" onClick={addRole}>Add Job Role</button>
+              <div className="role-cards">{companyRoles.map(role => <article key={role.title}><div><strong>{role.title}</strong><span>{role.vacancies} vacancy · {role.minimumQualification} · {role.minimumExperience} years</span><small>{role.skills.join(', ')}</small></div><button type="button" onClick={() => setCompanyRoles(previous => previous.filter(item => item.title !== role.title))}>×</button></article>)}</div>
             </div>
-            <button type="button" className="add-role-button" onClick={addRole}>Add Job Role</button>
-            <div className="role-cards">{companyRoles.map(role => <article key={role.title}><div><strong>{role.title}</strong><span>{role.vacancies} vacancy · {role.minimumQualification} · {role.minimumExperience} years</span><small>{role.skills.join(', ')}</small></div><button type="button" onClick={() => setCompanyRoles(previous => previous.filter(item => item.title !== role.title))}>×</button></article>)}</div>
+            <button type="submit" disabled={!companyRoles.length}>Create company PIN</button>
+          </form>
+
+          {createdCompany && <div className="pin-created"><span>Company PIN created</span><strong>{createdCompany.pin}</strong><small>{createdCompany.name} · Table {createdCompany.table}</small></div>}
+
+          <div className="recruiter-list">
+            {companyPinList.map(company => (
+              <article key={company.id}>
+                <div className="recruiter-avatar">{company.name.split(' ').map(part => part[0]).join('')}</div>
+                <div><strong>{company.name}</strong><span>{company.location} · Table {company.table}</span><small>{company.roles?.map(role => typeof role === 'string' ? role : `${role.title} (${role.vacancies})`).join(' · ')}</small></div>
+                <b className="active-label">PIN {company.pin}</b>
+              </article>
+            ))}
+            {!companyPinList.length && <p className="muted">No companies added yet.</p>}
           </div>
-          <button type="submit" disabled={!companyRoles.length}>Create company PIN</button>
-        </form>
+        </section>
+      )}
 
-        {createdCompany && <div className="pin-created"><span>Company PIN created</span><strong>{createdCompany.pin}</strong><small>{createdCompany.name} · Table {createdCompany.table}</small></div>}
-
-        <div className="recruiter-list">
-          {companyPinList.map(company => (
-            <article key={company.id}>
-              <div className="recruiter-avatar">{company.name.split(' ').map(part => part[0]).join('')}</div>
-              <div><strong>{company.name}</strong><span>{company.location} · Table {company.table}</span><small>{company.roles?.map(role => typeof role === 'string' ? role : `${role.title} (${role.vacancies})`).join(' · ')}</small></div>
-              <b className="active-label">PIN {company.pin}</b>
-            </article>
-          ))}
-          {!companyPinList.length && <p className="muted">No companies added yet.</p>}
-        </div>
-      </section>
-
-      <section className="bulk-upload">
-        <div className="upload-card">
-          <h2>Bulk Upload</h2>
-          <div className="upload-options">
-            <div className="upload-option">
-              <h3>Companies</h3>
-              <p>Download the template, fill in the company details, and upload it here.</p>
-              <button className="download-template" onClick={() => downloadTemplate('company')}>Download template</button>
-              <label className="upload-label">
-                Upload file
-                <input type="file" accept=".csv,.xlsx,.xls" onChange={event => uploadBulkFile('company', event)} />
-              </label>
+      {organizerTab === 'company' && (
+        <section className="bulk-upload">
+          <div className="upload-card">
+            <h2>Company Bulk Upload</h2>
+            <div className="upload-options">
+              <div className="upload-option">
+                <h3>Companies</h3>
+                <p>Download the company template and upload a CSV or Excel file.</p>
+                <button className="download-template" onClick={() => downloadTemplate('company')}>Download template</button>
+                <label className="upload-label">Upload file<input type="file" accept=".csv,.xlsx,.xls" onChange={event => uploadBulkFile('company', event)} /></label>
+              </div>
             </div>
-            <div className="upload-option">
-              <h3>Candidates</h3>
-              <p>Download the template, fill in the candidate details, and upload it here.</p>
-              <button className="download-template" onClick={() => downloadTemplate('candidate')}>Download template</button>
-              <label className="upload-label">
-                Upload file
-                <input type="file" accept=".csv,.xlsx,.xls" onChange={event => uploadBulkFile('candidate', event)} />
-              </label>
-            </div>
+            {bulkMessage && <p className="bulk-message">{bulkMessage}</p>}
           </div>
-          {bulkMessage && <p className="bulk-message">{bulkMessage}</p>}
-        </div>
-      </section>
+        </section>
+      )}
+
+      {organizerTab === 'candidate' && (
+        <section className="bulk-upload">
+          <div className="upload-card">
+            <h2>Candidate Bulk Upload</h2>
+            <div className="upload-options">
+              <div className="upload-option">
+                <h3>Candidates</h3>
+                <p>Download the candidate template and upload a CSV or Excel file.</p>
+                <button className="download-template" onClick={() => downloadTemplate('candidate')}>Download template</button>
+                <label className="upload-label">Upload file<input type="file" accept=".csv,.xlsx,.xls" onChange={event => uploadBulkFile('candidate', event)} /></label>
+              </div>
+            </div>
+            {bulkMessage && <p className="bulk-message">{bulkMessage}</p>}
+          </div>
+        </section>
+      )}
     </div>
   )
 }
