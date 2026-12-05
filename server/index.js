@@ -8,6 +8,7 @@ import multer from 'multer'
 import { parse as parseCsv } from 'csv-parse/sync'
 import pg from 'pg'
 import { Server as SocketServer } from 'socket.io'
+import * as XLSX from 'xlsx'
 
 const app = express()
 app.use(cors({ origin: process.env.CORS_ORIGIN?.split(',') || true }))
@@ -238,9 +239,16 @@ app.post('/api/organizer/companies', requireStaff('organizer'), async (req, res)
   res.status(201).json(company)
 })
 app.post('/api/organizer/candidates/import', requireStaff('organizer'), upload.single('file'), (req, res) => {
-  if (!req.file) return res.status(400).json({ error: 'CSV file is required' })
+  if (!req.file) return res.status(400).json({ error: 'CSV or Excel file is required' })
   try {
-    const rows = parseCsv(req.file.buffer.toString('utf8'), { columns: true, skip_empty_lines: true, trim: true })
+    const fileName = req.file.originalname.toLowerCase()
+    let rows
+    if (fileName.endsWith('.xlsx') || fileName.endsWith('.xls')) {
+      const workbook = XLSX.read(req.file.buffer, { type: 'buffer' })
+      rows = XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]], { defval: '' })
+    } else {
+      rows = parseCsv(req.file.buffer.toString('utf8'), { columns: true, skip_empty_lines: true, trim: true })
+    }
     const imported = rows.map((row, index) => {
       const candidate = {
         id: row.id || `jf-${String(candidates.length + index + 1).padStart(4, '0')}`,
@@ -271,6 +279,43 @@ app.post('/api/organizer/candidates/import', requireStaff('organizer'), upload.s
     })
     io.emit('queues:changed', { source: 'candidate-import' })
     res.status(201).json({ imported: imported.length, candidates: imported })
+  } catch (error) {
+    res.status(400).json({ error: error.message })
+  }
+})
+app.post('/api/organizer/company/import', requireStaff('organizer'), upload.single('file'), (req, res) => {
+  if (!req.file) return res.status(400).json({ error: 'CSV or Excel file is required' })
+  try {
+    const fileName = req.file.originalname.toLowerCase()
+    let rows
+    if (fileName.endsWith('.xlsx') || fileName.endsWith('.xls')) {
+      const workbook = XLSX.read(req.file.buffer, { type: 'buffer' })
+      rows = XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]], { defval: '' })
+    } else {
+      rows = parseCsv(req.file.buffer.toString('utf8'), { columns: true, skip_empty_lines: true, trim: true })
+    }
+
+    const grouped = new Map()
+    rows.forEach(row => {
+      const name = String(row.name || row.companyName || '').trim()
+      if (!name) throw new Error('Company name is required')
+      if (!grouped.has(name)) grouped.set(name, { name, table: String(row.table || row.tableNumber || 'TBD').trim(), contactPerson: String(row.contactPerson || '').trim(), contactEmail: String(row.contactEmail || '').trim(), contactPhone: String(row.contactPhone || '').trim(), location: String(row.location || '').trim(), roles: [] })
+      const roleTitle = String(row.roleTitle || row.jobTitle || row.role || '').trim()
+      if (roleTitle) grouped.get(name).roles.push({ title: roleTitle, vacancies: Math.max(1, Number(row.vacancies || 1)), minimumQualification: String(row.minimumQualification || 'None'), minimumExperience: Math.max(0, Number(row.minimumExperience || 0)), skills: String(row.skills || '').split(',').map(skill => skill.trim()).filter(Boolean) })
+    })
+
+    let imported = 0
+    grouped.forEach(company => {
+      if (!company.roles.length) throw new Error(`Company ${company.name} has no job role`)
+      const id = `c${String(companies.length + 1).padStart(3, '0')}`
+      let pin
+      do pin = randomSixDigitPin(); while (companies.some(item => item.pin === pin))
+      companies.push({ id, ...company, accent: '#2563eb', pin })
+      imported += 1
+    })
+
+    io.emit('queues:changed', { source: 'company-import' })
+    res.status(201).json({ imported })
   } catch (error) {
     res.status(400).json({ error: error.message })
   }

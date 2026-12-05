@@ -218,6 +218,9 @@ function OrganizerDashboard({ session }) {
   const [companyRoles, setCompanyRoles] = useState([])
   const [roleDraft, setRoleDraft] = useState({ title: '', vacancies: 1, minimumQualification: 'None', minimumExperience: 0, skills: '' })
   const [createdCompany, setCreatedCompany] = useState(null)
+  const [organizerTab, setOrganizerTab] = useState('company')
+  const [candidateList, setCandidateList] = useState([])
+  const [bulkMessage, setBulkMessage] = useState('')
 
   useEffect(() => {
     getJson('/api/event').then(data => {
@@ -225,6 +228,7 @@ function OrganizerDashboard({ session }) {
       setTables(Object.fromEntries(data.companies.map(company => [company.id, company.table])))
     }).catch(() => {})
     fetch('/api/organizer/companies', { headers: { 'Authorization': `Bearer ${session?.token}` } }).then(response => response.ok ? response.json() : Promise.reject()).then(setCompanyPinList).catch(() => {})
+    getJson('/api/candidates').then(setCandidateList).catch(() => {})
   }, [session])
 
   const saveTable = async companyId => {
@@ -271,6 +275,34 @@ function OrganizerDashboard({ session }) {
     setRoleDraft({ title: '', vacancies: 1, minimumQualification: 'None', minimumExperience: 0, skills: '' })
   }
 
+  const downloadTemplate = (type) => {
+    const csv = type === 'company'
+      ? 'name,table,contactPerson,contactEmail,contactPhone,location,roleTitle,vacancies,minimumQualification,minimumExperience,skills\nNorthstar Tech,A-01,Anita Rao,jobs@northstar.example,+91 90000 00001,Bangalore,Software Engineer,5,Bachelor,1,"JavaScript, SQL, Communication"\n'
+      : 'id,name,role,qualification,experienceYears,skills\njf-2001,Aarav Sharma,Software Engineer,Bachelor,2,"JavaScript, SQL, Communication"\n'
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `${type}-import-template.csv`
+    link.click()
+    URL.revokeObjectURL(url)
+  }
+
+  const uploadBulkFile = async (type, event) => {
+    const file = event.target.files?.[0]
+    if (!file) return
+    const form = new FormData()
+    form.append('file', file)
+    setBulkMessage('Uploading...')
+    const endpointType = type === 'candidate' ? 'candidates' : 'company'
+    const response = await fetch(`/api/organizer/${endpointType}/import`, { method: 'POST', headers: { 'Authorization': `Bearer ${session?.token}` }, body: form })
+    const data = await response.json()
+    setBulkMessage(response.ok ? `Imported ${data.imported} ${type}${data.imported === 1 ? '' : 's'}` : data.error)
+    if (response.ok) {
+      if (type === 'candidate') getJson('/api/candidates').then(setCandidateList).catch(() => {})
+      if (type === 'company') getJson('/api/organizer/companies', { headers: { 'Authorization': `Bearer ${session?.token}` } }).then(setCompanyPinList).catch(() => {})
+    }
+  }
+
   if (!session) return null
 
   return (
@@ -280,16 +312,76 @@ function OrganizerDashboard({ session }) {
         <strong className="date-chip">20 Dec · 9 AM–4 PM</strong>
       </header>
 
-      <section className="assignment-list">
-        {eventData?.companies.map(company => (
-          <article className="assignment-row" key={company.id}>
-            <div className="company-dot" style={{ background: company.accent }}/>
-            <div className="assignment-name"><strong>{company.name}</strong><span>Company ID · {company.id}</span></div>
-            <label>Table number<input value={tables[company.id] || ''} onChange={event => setTables(previous => ({ ...previous, [company.id]: event.target.value }))}/></label>
-            <button onClick={() => saveTable(company.id)}>Save assignment</button>
-          </article>
-        ))}
-      </section>
+      <div className="organizer-tabs">
+        <button className={organizerTab === 'company' ? 'active' : ''} onClick={() => setOrganizerTab('company')}>Company</button>
+        <button className={organizerTab === 'candidate' ? 'active' : ''} onClick={() => setOrganizerTab('candidate')}>Candidate</button>
+        <button className={organizerTab === 'mis' ? 'active' : ''} onClick={() => setOrganizerTab('mis')}>MIS</button>
+      </div>
+
+      {organizerTab === 'company' && (
+        <section className="assignment-list">
+          {eventData?.companies.map(company => (
+            <article className="assignment-row" key={company.id}>
+              <div className="company-dot" style={{ background: company.accent }}/>
+              <div className="assignment-name"><strong>{company.name}</strong><span>Company ID · {company.id}</span></div>
+              <label>Table number<input value={tables[company.id] || ''} onChange={event => setTables(previous => ({ ...previous, [company.id]: event.target.value }))}/></label>
+              <button onClick={() => saveTable(company.id)}>Save assignment</button>
+            </article>
+          ))}
+        </section>
+      )}
+
+      {organizerTab === 'candidate' && (
+        <section className="candidate-list">
+          <header>
+            <h2>Candidate Database</h2>
+            <button className="add-candidate">Add Candidate</button>
+          </header>
+          <div className="candidate-search">
+            <input type="text" placeholder="Search candidates..." />
+          </div>
+          <div className="candidate-table">
+            <div className="table-header">
+              <div>ID</div>
+              <div>Name</div>
+              <div>Role</div>
+              <div>Qualification</div>
+              <div>Experience</div>
+              <div>Skills</div>
+              <div>Actions</div>
+            </div>
+            <div className="table-body">
+              {candidateList.map(candidate => (
+                <div className="table-row" key={candidate.id}>
+                  <div>{candidate.id}</div>
+                  <div>{candidate.name}</div>
+                  <div>{candidate.role}</div>
+                  <div>{candidate.qualification}</div>
+                  <div>{candidate.experienceYears}</div>
+                  <div>{candidate.skills.join(', ')}</div>
+                  <div className="action-buttons">
+                    <button className="edit">Edit</button>
+                    <button className="delete">Delete</button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {organizerTab === 'mis' && (
+        <section className="mis-reports">
+          <header>
+            <h2>Management Information System</h2>
+          </header>
+          <div className="report-options">
+            <button className="report-button">Download Attendance Report</button>
+            <button className="report-button">Download Interview Feedback</button>
+            <button className="report-button">Download Candidate List</button>
+          </div>
+        </section>
+      )}
 
       <section className="recruiter-manager">
         <div className="manager-title"><span>Company recruiter access</span><h2>Add Company</h2></div>
@@ -325,6 +417,33 @@ function OrganizerDashboard({ session }) {
             </article>
           ))}
           {!companyPinList.length && <p className="muted">No companies added yet.</p>}
+        </div>
+      </section>
+
+      <section className="bulk-upload">
+        <div className="upload-card">
+          <h2>Bulk Upload</h2>
+          <div className="upload-options">
+            <div className="upload-option">
+              <h3>Companies</h3>
+              <p>Download the template, fill in the company details, and upload it here.</p>
+              <button className="download-template" onClick={() => downloadTemplate('company')}>Download template</button>
+              <label className="upload-label">
+                Upload file
+                <input type="file" accept=".csv,.xlsx,.xls" onChange={event => uploadBulkFile('company', event)} />
+              </label>
+            </div>
+            <div className="upload-option">
+              <h3>Candidates</h3>
+              <p>Download the template, fill in the candidate details, and upload it here.</p>
+              <button className="download-template" onClick={() => downloadTemplate('candidate')}>Download template</button>
+              <label className="upload-label">
+                Upload file
+                <input type="file" accept=".csv,.xlsx,.xls" onChange={event => uploadBulkFile('candidate', event)} />
+              </label>
+            </div>
+          </div>
+          {bulkMessage && <p className="bulk-message">{bulkMessage}</p>}
         </div>
       </section>
     </div>
