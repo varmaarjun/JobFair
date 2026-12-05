@@ -1,0 +1,7 @@
+services:
+  - type: web
+    name: jobfair-management
+    runtime: node
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health

@@ -1,0 +1,33 @@
+{
+  "name": "jobfair-management",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "concurrently \"npm run server\" \"npm run client\"",
+    "client": "vite",
+    "server": "node --watch server/index.js",
+    "build": "vite build",
+    "start": "node server/index.js",
+    "migrate": "node server/migrate.js"
+  },
+  "dependencies": {
+    "@vitejs/plugin-react": "latest",
+    "bcryptjs": "^3.0.3",
+    "cors": "latest",
+    "csv-parse": "^7.0.3",
+    "express": "latest",
+    "jsonwebtoken": "^9.0.3",
+    "lucide-react": "latest",
+    "multer": "^2.5.0",
+    "pg": "^8.23.1",
+    "react": "latest",
+    "react-dom": "latest",
+    "socket.io": "^4.8.4",
+    "socket.io-client": "^4.8.4",
+    "vite": "latest"
+  },
+  "devDependencies": {
+    "concurrently": "latest"
+  }
+}
